@@ -1,0 +1,548 @@
+<title>Inside DES and AES</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+  /* Layout: a worksheet. Six numbered steps down the page; inside each step,
+     a label column with DES on the left and AES on the right. */
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --paper: #f1f3f6;
+    --panel: #ffffff;
+    --sunk: #e8ebf0;
+    --line: #d4dae2;
+    --hair: #e4e9ef;
+    --ink: #131922;
+    --ink-dim: #5b6775;
+    --ink-faint: #8a96a4;
+    --des: #96570f;
+    --aes: #0b6b66;
+    --ok: #1d6b45;
+    --warn: #8a4a1e;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0e131a;
+      --panel: #161d26;
+      --sunk: #111823;
+      --line: #28323e;
+      --hair: #1f2832;
+      --ink: #e8eef4;
+      --ink-dim: #9eadbc;
+      --ink-faint: #6b798a;
+      --des: #e3a460;
+      --aes: #45c5b8;
+      --ok: #54c28c;
+      --warn: #e0a06a;
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper: #0e131a;
+    --panel: #161d26;
+    --sunk: #111823;
+    --line: #28323e;
+    --hair: #1f2832;
+    --ink: #e8eef4;
+    --ink-dim: #9eadbc;
+    --ink-faint: #6b798a;
+    --des: #e3a460;
+    --aes: #45c5b8;
+    --ok: #54c28c;
+    --warn: #e0a06a;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .wrap {
+    max-width: 860px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 2.5rem 3.5rem;
+  }
+
+  /* ---------------- header ---------------- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0;
+  }
+
+  h1 {
+    font-size: clamp(1.75rem, 5vw, 2.5rem);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    margin: 0.45rem 0 0;
+    text-wrap: balance;
+  }
+
+  .lede {
+    color: var(--ink-dim);
+    max-width: 60ch;
+    margin: 0.6rem 0 0;
+  }
+
+  /* ---------------- controls ---------------- */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-end;
+    margin-top: 1.5rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 18rem; min-width: 0; }
+
+  label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  input[type="text"] {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    padding: 0.5rem 0.6rem;
+    width: 100%;
+  }
+
+  button {
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    padding: 0.52rem 0.85rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  button:hover { border-color: var(--ink-faint); }
+
+  input:focus-visible, button:focus-visible {
+    outline: 2px solid var(--ink-dim);
+    outline-offset: 1px;
+  }
+
+  /* ---------------- column header ---------------- */
+  .colhead { display: none; }
+
+  @media (min-width: 760px) {
+    .colhead {
+      display: grid;
+      grid-template-columns: 8rem 1fr 1fr;
+      gap: 1.25rem;
+      margin-top: 1.75rem;
+      padding-bottom: 0.4rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .colhead div:nth-child(2) { color: var(--des); }
+    .colhead div:nth-child(3) { color: var(--aes); padding-left: 1.25rem; }
+
+    .colhead div {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+  }
+
+  /* ---------------- steps ---------------- */
+  .step { margin-top: 2.25rem; }
+
+  .step-head { display: flex; gap: 0.7rem; align-items: baseline; }
+
+  .num {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-faint);
+    letter-spacing: 0.08em;
+    padding-top: 0.2rem;
+  }
+
+  .step h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.005em;
+  }
+
+  .why {
+    color: var(--ink-dim);
+    font-size: 13.5px;
+    margin: 0.3rem 0 0.9rem;
+    max-width: 66ch;
+  }
+
+  @media (min-width: 760px) {
+    .why { padding-left: 1.75rem; }
+  }
+
+  /* ---------------- data rows ---------------- */
+  .row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  .row:last-child { border-bottom: 0; }
+
+  .rlabel {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  .val {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .val.plain { font-family: var(--sans); font-size: 14px; }
+  .val .note { color: var(--ink-faint); }
+  .good { color: var(--ok); }
+  .bad { color: var(--warn); }
+
+  /* the DES / AES tag shown only when the columns are stacked */
+  .tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    display: inline-block;
+    min-width: 4.2rem;
+    color: var(--ink-faint);
+  }
+
+  .tag.des { color: var(--des); }
+  .tag.aes { color: var(--aes); }
+
+  @media (min-width: 760px) {
+    .row { grid-template-columns: 8rem 1fr 1fr; gap: 1.25rem; align-items: baseline; }
+    .row.wide { grid-template-columns: 8rem 1fr; }
+    .row > .val:nth-child(3) { padding-left: 1.25rem; border-left: 1px solid var(--hair); }
+    .tag { display: none; }
+  }
+
+  /* ---------------- closing ---------------- */
+  .closing {
+    margin-top: 2.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .punch {
+    margin-top: 1rem;
+    font-size: 14px;
+    color: var(--ink-dim);
+    max-width: 66ch;
+  }
+
+  .footnote {
+    margin-top: 2rem;
+    font-size: 12px;
+    color: var(--ink-faint);
+    max-width: 70ch;
+  }
+
+  .footnote code {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--sunk);
+    padding: 0.05rem 0.25rem;
+    border-radius: 2px;
+  }
+
+  .error {
+    margin-top: 2rem;
+    padding: 1rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">CBC mode &middot; PKCS#7 padding</p>
+    <h1>Inside DES and AES</h1>
+    <p class="lede">
+      The same message through both ciphers, six steps, side by side.
+      Every value below is real and computed in your browser.
+    </p>
+  </header>
+
+  <div class="controls">
+    <div class="field">
+      <label for="msg">Message</label>
+      <input type="text" id="msg" spellcheck="false" value="Hello, this is our DES vs AES project">
+    </div>
+    <button type="button" id="newkeys">New random keys</button>
+  </div>
+
+  <div class="colhead" aria-hidden="true">
+    <div></div>
+    <div>DES</div>
+    <div>AES-128</div>
+  </div>
+
+  <main id="sheet"></main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var sheet = document.getElementById('sheet');
+
+  if (!window.CryptoJS) {
+    sheet.innerHTML = '<div class="error">The cipher library did not load, so nothing ' +
+      'can be computed. Reload the page to try again.</div>';
+    return;
+  }
+
+  var CryptoJS = window.CryptoJS;
+
+  // ------------------------------------------------------------- ciphers
+  var CIPHERS = [
+    { key: 'DES', name: 'DES', tag: 'des', impl: CryptoJS.DES, keySize: 8, blockSize: 8 },
+    { key: 'AES', name: 'AES-128', tag: 'aes', impl: CryptoJS.AES, keySize: 16, blockSize: 16 }
+  ];
+
+  var HEXCHARS = '0123456789ABCDEF';
+
+  function bytesToHex(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) {
+      s += HEXCHARS[bytes[i] >> 4] + HEXCHARS[bytes[i] & 15];
+    }
+    return s;
+  }
+
+  function randomHex(byteLen) {
+    var b = new Uint8Array(byteLen);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(b);
+    } else {
+      for (var i = 0; i < byteLen; i++) b[i] = Math.floor(Math.random() * 256);
+    }
+    return bytesToHex(b);
+  }
+
+  function hx(hex) { return CryptoJS.enc.Hex.parse(hex); }
+
+  function encryptHex(c, keyHex, ivHex, text) {
+    var out = c.impl.encrypt(CryptoJS.enc.Utf8.parse(text), hx(keyHex), {
+      iv: hx(ivHex), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7
+    });
+    return CryptoJS.enc.Hex.stringify(out.ciphertext).toUpperCase();
+  }
+
+  function decryptText(c, keyHex, ivHex, ctHex) {
+    var wa = c.impl.decrypt(
+      CryptoJS.lib.CipherParams.create({ ciphertext: hx(ctHex) }),
+      hx(keyHex),
+      { iv: hx(ivHex), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
+    );
+    try { return CryptoJS.enc.Utf8.stringify(wa); } catch (e) { return null; }
+  }
+
+  // ---------------------------------------------------------------- state
+  var keys = {};
+
+  function freshKeys() {
+    CIPHERS.forEach(function (c) {
+      keys[c.key] = { key: randomHex(c.keySize), iv: randomHex(c.blockSize) };
+    });
+  }
+
+  // ------------------------------------------------------------- helpers
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // Hex in groups of four bytes, which wraps on the spaces instead of mid-byte.
+  function groupHex(hex) {
+    return hex.replace(/(.{8})/g, '$1 ').trim();
+  }
+
+  function row(label, values, opts) {
+    opts = opts || {};
+    var cls = 'row' + (values.length === 1 ? ' wide' : '');
+    var html = '<div class="' + cls + '"><div class="rlabel">' + label + '</div>';
+    values.forEach(function (v, i) {
+      var c = CIPHERS[i];
+      var tag = values.length === 1 || !c
+        ? ''
+        : '<span class="tag ' + c.tag + '">' + c.name + '</span>';
+      html += '<div class="val' + (opts.cls ? ' ' + opts.cls : '') + '">' + tag + v + '</div>';
+    });
+    return html + '</div>';
+  }
+
+  function step(num, title, why, rows) {
+    return '<section class="step">' +
+      '<div class="step-head"><span class="num">' +
+      (num < 10 ? '0' + num : num) + '</span><h2>' + title + '</h2></div>' +
+      '<p class="why">' + why + '</p>' + rows + '</section>';
+  }
+
+  // ------------------------------------------------------------- render
+  function render() {
+    var text = document.getElementById('msg').value;
+    var msgBytes = new TextEncoder().encode(text).length;
+
+    var data = CIPHERS.map(function (c) {
+      var k = keys[c.key];
+      var ctHex = encryptHex(c, k.key, k.iv, text);
+      var padLen = c.blockSize - (msgBytes % c.blockSize);
+      return {
+        c: c,
+        keyHex: k.key,
+        ivHex: k.iv,
+        ctHex: ctHex,
+        ctLen: ctHex.length / 2,
+        padLen: padLen,
+        total: msgBytes + padLen,
+        blocks: (msgBytes + padLen) / c.blockSize,
+        recovered: decryptText(c, k.key, k.iv, ctHex)
+      };
+    });
+
+    var out = '';
+
+    out += step(1, 'The message',
+      'Both ciphers get the exact same plaintext, so anything that differs later ' +
+      'comes from the cipher and not from the input.',
+      row('text', ['&ldquo;' + esc(text) + '&rdquo;'], { cls: 'plain' }) +
+      row('length', [msgBytes + ' bytes of UTF-8']));
+
+    out += step(2, 'The key',
+      'One random key each. This is the only secret on the page &mdash; the IV, the ' +
+      'block size and the ciphertext can all be public.',
+      row('key', data.map(function (d) { return groupHex(d.keyHex); })) +
+      row('size', [
+        '64 bits <span class="note">&mdash; only 56 are key, 8 are parity</span>',
+        '128 bits <span class="note">&mdash; all 128 are key</span>'
+      ]));
+
+    out += step(3, 'The IV',
+      'CBC XORs every block with the ciphertext block before it. The first block has ' +
+      'nothing before it, so a random initialisation vector fills that slot. It is one ' +
+      'block wide, which is why DES and AES need different sizes.',
+      row('iv', data.map(function (d) { return groupHex(d.ivHex); })) +
+      row('size', data.map(function (d) { return d.c.blockSize + ' bytes'; })));
+
+    out += step(4, 'The padding',
+      'A block cipher only accepts whole blocks, so PKCS#7 tops the message up to a ' +
+      'multiple of the block size. Every pad byte holds the number of pad bytes added, ' +
+      'which is how the decryptor knows how many to strip off again.',
+      row('block size', data.map(function (d) {
+        return d.c.blockSize + ' bytes <span class="note">(' + d.c.blockSize * 8 + ' bits)</span>';
+      })) +
+      row('message', data.map(function () { return msgBytes + ' bytes'; })) +
+      row('padding', data.map(function (d) {
+        return '+' + d.padLen + ' byte' + (d.padLen === 1 ? '' : 's') +
+          ' <span class="note">of 0x' + (d.padLen < 16 ? '0' : '') +
+          d.padLen.toString(16).toUpperCase() + '</span>';
+      })) +
+      row('total', data.map(function (d) { return d.total + ' bytes'; })) +
+      row('blocks', data.map(function (d) {
+        return d.blocks + ' &times; ' + d.c.blockSize + ' bytes';
+      })));
+
+    out += step(5, 'Encrypt',
+      'Each padded block is XORed with the block before it, then pushed through the ' +
+      'cipher. AES ends up with a longer ciphertext here only because its bigger block ' +
+      'forced more padding &mdash; not because it adds overhead.',
+      row('ciphertext', data.map(function (d) { return groupHex(d.ctHex); })) +
+      row('length', data.map(function (d) { return d.ctLen + ' bytes'; })));
+
+    out += step(6, 'Decrypt',
+      'Same key, same IV, run backwards. The pad bytes are checked and stripped, and ' +
+      'the result is compared against what we started with.',
+      row('recovered', data.map(function (d) {
+        return d.recovered === null
+          ? 'padding check failed'
+          : '&ldquo;' + esc(d.recovered) + '&rdquo;';
+      }), { cls: 'plain' }) +
+      row('matches input', data.map(function (d) {
+        return d.recovered === text
+          ? '<span class="good">yes</span>'
+          : '<span class="bad">no</span>';
+      })));
+
+    out += '<section class="closing">' +
+      '<div class="step-head"><span class="num">&mdash;</span>' +
+      '<h2>The difference that matters</h2></div>' +
+      '<p class="why">Both ciphers did their job. Only one of them is still safe to use.</p>' +
+      row('keyspace', ['2<sup>56</sup> keys', '2<sup>128</sup> keys']) +
+      row('status', [
+        'withdrawn by NIST in 2005',
+        'current standard <span class="note">(FIPS 197)</span>'
+      ]) +
+      row('brute force', ['feasible on commodity hardware', 'not feasible']) +
+      '<p class="punch">AES-128 has roughly 2<sup>72</sup> times more keys than DES. ' +
+      'That is the whole story: both ciphers encrypt and decrypt correctly, but DES’s ' +
+      'key is small enough to search exhaustively, and has been since the late 1990s.</p>' +
+      '</section>';
+
+    out += '<p class="footnote">DES and AES here are the real implementations from ' +
+      '<code>crypto-js 4.2.0</code>, in CBC mode with PKCS#7 padding. Keys and IVs come ' +
+      'from <code>crypto.getRandomValues</code> and change whenever you ask for new ones. ' +
+      'The same walkthrough runs as plain text in <code>des_vs_aes.py</code>.</p>';
+
+    sheet.innerHTML = out;
+  }
+
+  document.getElementById('msg').addEventListener('input', render);
+  document.getElementById('newkeys').addEventListener('click', function () {
+    freshKeys();
+    render();
+  });
+
+  freshKeys();
+  render();
+})();
+</script>

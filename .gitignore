@@ -1,0 +1,48 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+
+# virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ---- Node (only if you ever test the page's JS locally) ----
+node_modules/
+package-lock.json
+
+# ---- Editors ----
+.vscode/
+.idea/
+*.swp
+
+# ---- Windows / OneDrive ----
+Thumbs.db
+ehthumbs.db
+desktop.ini
+Desktop.ini
+*.tmp
+# OneDrive conflict copies, e.g. "des_vs_aes-DESKTOP-ABC123.py"
+*-DESKTOP-*.*
+
+# ---- macOS, if this is ever opened on a Mac ----
+.DS_Store
+
+# ---- Crypto output: never commit keys or captured runs ----
+# This project generates its keys at runtime, so nothing here is secret today.
+# These lines keep it that way if you start saving values to disk.
+*.key
+*.pem
+.env
+.env.*
+keys.txt
+output.txt
+*.log
